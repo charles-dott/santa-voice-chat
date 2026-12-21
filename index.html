@@ -40,6 +40,7 @@ input,select{width:100%;font:inherit;font-size:16px;min-height:44px;padding:8px 
 .row{display:flex;gap:10px;margin-top:18px}
 .row button{flex:1;min-height:46px;border-radius:14px;border:0;font:inherit;font-size:17px}
 .go{background:var(--green);color:#fff}.no{background:#eee3d8;color:#2a1410}
+.pv{margin-top:8px;width:100%;min-height:44px;border-radius:12px;border:2px solid var(--green);background:#fff;color:var(--green);font:inherit;font-size:16px}
 small{display:block;color:#6b5048;font-size:13px;margin-top:6px}
 a{color:inherit}
 #snow{position:fixed;inset:0;pointer-events:none;z-index:0}
@@ -93,6 +94,8 @@ header,main,footer{position:relative;z-index:1}
       <option value="Gacrux">Gacrux (성숙한 목소리)</option>
       <option value="Fenrir">Fenrir (신나는 목소리)</option>
     </select>
+    <button type="button" id="preview" class="pv">▶ 목소리 미리 듣기</button>
+    <small>목소리를 바꾸면 바로 들려줘요. 실제 대화에선 조금 다르게 들릴 수 있어요.</small>
     <label for="model">모델</label>
     <input id="model" value="gemini-3.8-live">
     <div class="row">
@@ -226,6 +229,17 @@ $('dlg').addEventListener('close', () => {
   store.set('key', $('key').value.trim()); store.set('voice', $('voice').value); store.set('model', $('model').value.trim() || 'gemini-3.8-live');
   setStatus('저장했어요. 할아버지 얼굴을 눌러 보세요');
 });
+const sample = new Audio();
+function preview() {
+  const v = $('voice').value;
+  if (!sample.paused && sample.dataset.v === v) { sample.pause(); $('preview').textContent = '▶ 목소리 미리 듣기'; return; }
+  sample.dataset.v = v; sample.src = 'voices/' + v + '.mp3';
+  sample.play().then(() => $('preview').textContent = '■ 멈추기').catch(() => $('preview').textContent = '재생할 수 없어요');
+}
+sample.onended = () => $('preview').textContent = '▶ 목소리 미리 듣기';
+$('preview').addEventListener('click', preview);
+$('voice').addEventListener('change', preview);
+$('dlg').addEventListener('close', () => { sample.pause(); $('preview').textContent = '▶ 목소리 미리 듣기'; });
 $('santa').addEventListener('click', () => live ? stop() : start());
 $('setBtn').addEventListener('click', openSettings);
 $('clearBtn').addEventListener('click', () => { $('log').textContent = ''; curMe = curHo = null; });
