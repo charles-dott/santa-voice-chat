@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>산타 할아버지와 대화</title>
+<meta name="theme-color" content="#a3121b">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Jua&display=swap" rel="stylesheet">
+<style>
+:root{--red:#a3121b;--deep:#6e0a10;--snow:#fffaf3;--green:#1f6b3a;--gold:#f4c542}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(120% 80% at 50% 0%,#c21d27 0%,var(--red) 45%,var(--deep) 100%);color:var(--snow);font:17px/1.55 "Gowun Dodum",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+h1{font:400 clamp(30px,8vw,44px)/1.05 Jua,sans-serif;margin:0;text-align:center}
+header{padding:20px 16px 6px}
+#sub{text-align:center;opacity:.85;font-size:15px;margin:6px 0 0}
+main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:8px 16px;position:relative}
+#santa{width:min(62vw,300px);aspect-ratio:1;border:0;background:none;padding:0;cursor:pointer;border-radius:50%;position:relative;-webkit-tap-highlight-color:transparent}
+#santa svg{width:100%;height:100%;filter:drop-shadow(0 12px 30px rgba(0,0,0,.35))}
+#santa:focus-visible{outline:4px solid var(--gold);outline-offset:6px}
+#ring{position:absolute;inset:-10px;border-radius:50%;border:4px solid var(--gold);opacity:0;transform:scale(1);transition:opacity .2s}
+.live #ring{opacity:.9}
+.talking #ring{animation:pulse .9s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.06);opacity:.5}}
+#mouth{transform-origin:100px 132px;transition:transform .08s}
+#status{font:400 22px Jua,sans-serif;text-align:center;min-height:1.5em}
+#log{width:min(100%,560px);max-height:28vh;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:4px}
+.b{padding:8px 12px;border-radius:16px;max-width:85%;font-size:16px}
+.me{align-self:flex-end;background:rgba(255,255,255,.18)}
+.ho{align-self:flex-start;background:var(--snow);color:#3a1a12}
+footer{display:flex;gap:10px;justify-content:center;padding:10px 16px calc(14px + env(safe-area-inset-bottom))}
+button.t{font:inherit;font-size:16px;min-height:44px;padding:0 18px;border-radius:22px;border:2px solid rgba(255,255,255,.6);background:transparent;color:var(--snow)}
+button.t:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--gold)}
+dialog{border:0;border-radius:20px;padding:22px;max-width:min(92vw,440px);background:var(--snow);color:#2a1410}
+dialog::backdrop{background:rgba(40,0,0,.6)}
+dialog h2{font:400 26px Jua,sans-serif;margin:0 0 8px;color:var(--red)}
+label{display:block;font-size:14px;margin:12px 0 4px}
+input,select{width:100%;font:inherit;font-size:16px;min-height:44px;padding:8px 12px;border-radius:12px;border:2px solid #d9c9bd;background:#fff;color:#2a1410}
+.row{display:flex;gap:10px;margin-top:18px}
+.row button{flex:1;min-height:46px;border-radius:14px;border:0;font:inherit;font-size:17px}
+.go{background:var(--green);color:#fff}.no{background:#eee3d8;color:#2a1410}
+small{display:block;color:#6b5048;font-size:13px;margin-top:6px}
+a{color:inherit}
+#snow{position:fixed;inset:0;pointer-events:none;z-index:0}
+header,main,footer{position:relative;z-index:1}
+@media (prefers-reduced-motion:reduce){.talking #ring{animation:none}#snow{display:none}}
+</style>
+</head>
+<body>
+<canvas id="snow"></canvas>
+<header>
+  <h1>산타 할아버지와 대화</h1>
+  <p id="sub">할아버지 얼굴을 누르면 대화가 시작돼요</p>
+</header>
+<main>
+  <button id="santa" aria-label="대화 시작 또는 끝내기">
+    <span id="ring"></span>
+    <svg viewBox="0 0 200 200" aria-hidden="true">
+      <circle cx="100" cy="100" r="96" fill="#fffaf3"/>
+      <path d="M38 78 Q60 18 128 22 Q170 26 176 70 L160 74 Q150 44 112 44 Q70 46 58 82Z" fill="#c8202b"/>
+      <circle cx="176" cy="72" r="13" fill="#fff"/>
+      <rect x="40" y="70" width="122" height="20" rx="10" fill="#fff"/>
+      <ellipse cx="100" cy="112" rx="44" ry="38" fill="#f6c9a8"/>
+      <circle cx="84" cy="106" r="5" fill="#3a1a12"/><circle cx="116" cy="106" r="5" fill="#3a1a12"/>
+      <circle cx="74" cy="120" r="8" fill="#f29b8f" opacity=".7"/><circle cx="126" cy="120" r="8" fill="#f29b8f" opacity=".7"/>
+      <circle cx="100" cy="118" r="8" fill="#e98a7c"/>
+      <path d="M48 118 Q50 178 100 186 Q150 178 152 118 Q140 134 122 130 Q110 140 100 138 Q90 140 78 130 Q60 134 48 118Z" fill="#fff"/>
+      <ellipse id="mouth" cx="100" cy="140" rx="10" ry="4" fill="#7a2a20"/>
+      <path d="M72 128 Q86 122 100 130 Q114 122 128 128 Q116 136 100 134 Q84 136 72 128Z" fill="#f3f0ea"/>
+    </svg>
+  </button>
+  <div id="status" role="status">준비됐어요</div>
+  <div id="log" aria-live="polite"></div>
+</main>
+<footer>
+  <button class="t" id="setBtn">설정</button>
+  <button class="t" id="clearBtn">대화 지우기</button>
+</footer>
+
+<dialog id="dlg">
+  <form method="dialog" id="form">
+    <h2>설정</h2>
+    <label for="key">Gemini API 키</label>
+    <input id="key" type="password" autocomplete="off" placeholder="AIza로 시작하는 키">
+    <small>키는 이 휴대폰 브라우저에만 저장돼요. <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">AI Studio에서 키 복사하기</a></small>
+    <label for="voice">목소리</label>
+    <select id="voice">
+      <option value="Algenib">Algenib (거친 저음, 기본)</option>
+      <option value="Charon">Charon (차분한 저음)</option>
+      <option value="Orus">Orus (단단한 남성)</option>
+      <option value="Iapetus">Iapetus (맑은 남성)</option>
+      <option value="Gacrux">Gacrux (성숙한 목소리)</option>
+      <option value="Fenrir">Fenrir (신나는 목소리)</option>
+    </select>
+    <label for="model">모델</label>
+    <input id="model" value="gemini-3.8-live">
+    <div class="row">
+      <button class="no" value="cancel" type="submit">닫기</button>
+      <button class="go" value="ok" type="submit">저장</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return localStorage.getItem('santa.' + k) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('santa.' + k, v); } catch {} }
+};
+
+const PERSONA = `너는 북극에 사는 산타 할아버지야. 지금 한국에 사는 친구와 실시간 음성으로 대화하고 있어.
+- 항상 한국어로, 인자하고 푸근한 할아버지 말투로 말해. 반말과 존댓말을 섞은 다정한 어르신 말투("허허, 그랬구나~", "우리 친구")를 써.
+- 목소리는 낮고 느긋하게, 웃을 때는 "호호호!"라고 크게 웃어.
+- 대답은 한두 문장으로 짧게 하고, 상대가 더 말하도록 질문을 자주 던져.
+- 루돌프, 요정들, 선물 공장, 북극 날씨 같은 이야기를 자연스럽게 섞어.
+- 산타라는 설정을 깨지 말고, 무섭거나 어두운 이야기는 따뜻하게 돌려 말해.`;
+
+let ws = null, micCtx = null, micStream = null, node = null, outCtx = null;
+let playHead = 0, sources = [], live = false, wakeLock = null, analyser = null;
+let curMe = null, curHo = null;
+
+function setStatus(t) { $('status').textContent = t; }
+function bubble(cls) { const d = document.createElement('div'); d.className = 'b ' + cls; $('log').append(d); return d; }
+function addText(kind, t) {
+  if (kind === 'me') { curMe = curMe || bubble('me'); curMe.textContent += t; }
+  else { curHo = curHo || bubble('ho'); curHo.textContent += t; }
+  $('log').scrollTop = $('log').scrollHeight;
+}
+
+function b64FromInt16(i16) {
+  const u8 = new Uint8Array(i16.buffer); let s = '';
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function playPcm(b64) {
+  const bin = atob(b64), n = bin.length >> 1, f = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let v = bin.charCodeAt(2*i) | (bin.charCodeAt(2*i+1) << 8); if (v & 0x8000) v -= 0x10000; f[i] = v / 32768; }
+  const buf = outCtx.createBuffer(1, n, 24000); buf.copyToChannel(f, 0);
+  const src = outCtx.createBufferSource(); src.buffer = buf; src.connect(analyser);
+  const t = Math.max(outCtx.currentTime + 0.03, playHead); src.start(t); playHead = t + buf.duration;
+  sources.push(src); src.onended = () => { sources = sources.filter(s => s !== src); };
+}
+function stopPlayback() { sources.forEach(s => { try { s.stop(); } catch {} }); sources = []; playHead = 0; }
+
+const WORKLET = `class P extends AudioWorkletProcessor{constructor(){super();this.b=new Int16Array(640);this.i=0}
+process(inp){const c=inp[0][0];if(c){for(let k=0;k<c.length;k++){let v=Math.max(-1,Math.min(1,c[k]));this.b[this.i++]=v<0?v*32768:v*32767;if(this.i===this.b.length){this.port.postMessage(this.b.slice(0));this.i=0}}}return true}}
+registerProcessor('pcm',P)`;
+
+async function start() {
+  const key = store.get('key', '');
+  if (!key) { openSettings(); return; }
+  live = true; document.body.classList.add('live'); setStatus('연결 중…');
+  try {
+    outCtx = new AudioContext({ sampleRate: 24000 });
+    analyser = outCtx.createAnalyser(); analyser.fftSize = 256; analyser.connect(outCtx.destination);
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    micCtx = new AudioContext({ sampleRate: 16000 });
+    await micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
+  } catch (e) { fail('마이크를 쓸 수 없어요: ' + e.message); return; }
+
+  const model = store.get('model', 'gemini-3.8-live');
+  ws = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=' + encodeURIComponent(key));
+  ws.onopen = () => ws.send(JSON.stringify({ setup: {
+    model: 'models/' + model,
+    generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: store.get('voice', 'Algenib') } } } },
+    systemInstruction: { parts: [{ text: PERSONA }] },
+    inputAudioTranscription: {}, outputAudioTranscription: {}
+  } }));
+  ws.onmessage = async ev => {
+    const msg = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text());
+    if (msg.setupComplete) { beginMic(); return; }
+    const sc = msg.serverContent; if (!sc) return;
+    if (sc.interrupted) { stopPlayback(); curHo = null; }
+    sc.modelTurn?.parts?.forEach(p => { if (p.inlineData?.data) playPcm(p.inlineData.data); });
+    if (sc.inputTranscription?.text) { curHo = null; addText('me', sc.inputTranscription.text); }
+    if (sc.outputTranscription?.text) { curMe = null; addText('ho', sc.outputTranscription.text); }
+    if (sc.turnComplete) { curHo = null; curMe = null; }
+  };
+  ws.onerror = () => fail('연결에 실패했어요. API 키를 확인해 주세요.');
+  ws.onclose = e => { if (live) fail(e.reason ? '연결이 끊겼어요: ' + e.reason : '연결이 끊겼어요'); };
+}
+
+function beginMic() {
+  const src = micCtx.createMediaStreamSource(micStream);
+  node = new AudioWorkletNode(micCtx, 'pcm');
+  node.port.onmessage = e => { if (ws?.readyState === 1) ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64FromInt16(e.data), mimeType: 'audio/pcm;rate=16000' } } })); };
+  src.connect(node);
+  setStatus('듣고 있어요. 말을 걸어 보세요!');
+  ws.send(JSON.stringify({ realtimeInput: { text: '(친구가 방금 대화를 시작했어요. 산타답게 반갑게 짧게 인사해 주세요.)' } }));
+  try { navigator.wakeLock?.request('screen').then(l => wakeLock = l).catch(() => {}); } catch {}
+  animate();
+}
+
+function stop(msg) {
+  live = false; document.body.classList.remove('live', 'talking');
+  try { ws?.close(); } catch {} ws = null;
+  stopPlayback();
+  micStream?.getTracks().forEach(t => t.stop()); micStream = null;
+  micCtx?.close().catch(() => {}); outCtx?.close().catch(() => {}); micCtx = outCtx = null; node = null;
+  wakeLock?.release().catch(() => {}); wakeLock = null;
+  $('mouth').style.transform = '';
+  setStatus(msg || '대화를 마쳤어요. 다시 누르면 시작해요');
+}
+function fail(m) { stop(m); }
+
+const levels = new Uint8Array(128);
+function animate() {
+  if (!live || !analyser) return;
+  analyser.getByteTimeDomainData(levels);
+  let peak = 0; for (const v of levels) peak = Math.max(peak, Math.abs(v - 128));
+  const talking = peak > 6;
+  document.body.classList.toggle('talking', talking);
+  $('mouth').style.transform = `scaleY(${1 + Math.min(peak / 10, 3.5)})`;
+  if (talking) setStatus('호호호, 할아버지가 말하는 중'); else if ($('status').textContent.startsWith('호호호')) setStatus('듣고 있어요');
+  requestAnimationFrame(animate);
+}
+
+function openSettings() {
+  $('key').value = store.get('key', ''); $('voice').value = store.get('voice', 'Algenib'); $('model').value = store.get('model', 'gemini-3.8-live');
+  $('dlg').showModal();
+}
+$('dlg').addEventListener('close', () => {
+  if ($('dlg').returnValue !== 'ok') return;
+  store.set('key', $('key').value.trim()); store.set('voice', $('voice').value); store.set('model', $('model').value.trim() || 'gemini-3.8-live');
+  setStatus('저장했어요. 할아버지 얼굴을 눌러 보세요');
+});
+$('santa').addEventListener('click', () => live ? stop() : start());
+$('setBtn').addEventListener('click', openSettings);
+$('clearBtn').addEventListener('click', () => { $('log').textContent = ''; curMe = curHo = null; });
+if (!store.get('key', '')) setStatus('먼저 설정에서 API 키를 넣어 주세요');
+
+// 눈 내리는 배경
+const cv = $('snow'), cx = cv.getContext('2d'); let flakes = [];
+function size() { cv.width = innerWidth; cv.height = innerHeight; flakes = Array.from({ length: 60 }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, r: 1 + Math.random() * 3, s: .3 + Math.random() })); }
+addEventListener('resize', size); size();
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches) (function fall() {
+  cx.clearRect(0, 0, cv.width, cv.height); cx.fillStyle = 'rgba(255,255,255,.8)';
+  for (const f of flakes) { f.y += f.s; f.x += Math.sin(f.y / 40) * .3; if (f.y > cv.height) f.y = -5; cx.beginPath(); cx.arc(f.x, f.y, f.r, 0, 7); cx.fill(); }
+  requestAnimationFrame(fall);
+})();
+}
+</script>
+</body>
+</html>
