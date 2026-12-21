@@ -101,7 +101,14 @@ header,main,footer{position:relative;z-index:1}
     <input id="klike" autocomplete="off" placeholder="예: 공룡, 블록 놀이, 소방차">
     <small>아이 정보는 이 휴대폰에만 저장되고 다른 곳에는 올라가지 않아요. 비워 두면 어른과 대화하듯 말해요.</small>
     <label for="model">모델</label>
-    <input id="model" value="gemini-3.8-live">
+    <select id="model">
+      <option value="gemini-3.8-live">Gemini 3.8 Live (빠른 응답, 기본)</option>
+      <option value="gemini-2.5-flash-native-audio-latest">Gemini 2.5 네이티브 오디오 (자연스러운 감정 표현)</option>
+      <option value="gemini-4-live">Gemini 4 Live (생각하고 답함)</option>
+      <option value="gemini-3.8-live-extended-thinking">Gemini 3.8 Live 깊은 생각 (가장 느림)</option>
+      <option value="gemini-3.1-flash-live-preview">Gemini 3.1 Flash Live 미리보기</option>
+    </select>
+    <small>모델을 바꾸면 다음 대화부터 적용돼요.</small>
     <div class="row">
       <button class="no" value="cancel" type="submit">닫기</button>
       <button class="go" value="ok" type="submit">저장</button>
@@ -266,7 +273,7 @@ const VOICES = [
   ['Algenib', '거친 저음'], ['Charon', '차분한 저음'], ['Alnilam', '단단한 목소리'], ['Enceladus', '숨소리 섞인 부드러운']
 ];
 function openSettings() {
-  $('key').value = store.get('key', ''); $('model').value = store.get('model', 'gemini-3.8-live');
+  $('key').value = store.get('key', ''); $('model').value = store.get('model', 'gemini-3.8-live'); if (!$('model').value) $('model').value = 'gemini-3.8-live';
   for (const k of ['kname', 'kage', 'klike']) $(k).value = store.get(k, '');
   $('dlg').showModal();
 }
