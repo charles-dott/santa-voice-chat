@@ -214,7 +214,7 @@ async function start() {
   ws = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=' + encodeURIComponent(key));
   ws.onopen = () => ws.send(JSON.stringify({ setup: {
     model: 'models/' + model,
-    generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: store.get('voice', 'Schedar') } } } },
+    generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: store.get('voice', 'Algieba') } } } },
     systemInstruction: { parts: [{ text: persona() }] },
     inputAudioTranscription: {}, outputAudioTranscription: {}
   } }));
@@ -269,8 +269,7 @@ function animate() {
 }
 
 const VOICES = [
-  ['Schedar', '차분하고 고른 저음'], ['Algieba', '부드러운 저음'], ['Sadaltager', '지적이고 점잖은'], ['Rasalgethi', '또렷한 설명조'],
-  ['Algenib', '거친 저음'], ['Charon', '차분한 저음'], ['Alnilam', '단단한 목소리'], ['Enceladus', '숨소리 섞인 부드러운']
+  ['Algieba', '부드러운 저음'], ['Alnilam', '단단한 목소리'], ['Enceladus', '숨소리 섞인 부드러운']
 ];
 function openSettings() {
   $('key').value = store.get('key', ''); $('model').value = store.get('model', 'gemini-3.8-live'); if (!$('model').value) $('model').value = 'gemini-3.8-live';
@@ -285,8 +284,8 @@ $('dlg').addEventListener('close', () => {
 });
 
 const sample = new Audio();
-let pick = store.get('voice', 'Schedar');
-if (!VOICES.some(v => v[0] === pick)) pick = 'Schedar';
+let pick = store.get('voice', 'Algieba');
+if (!VOICES.some(v => v[0] === pick)) pick = 'Algieba';
 function drawVoices() {
   $('vlist').innerHTML = VOICES.map(([v, d]) => {
     const playing = !sample.paused && sample.dataset.v === v;
@@ -307,7 +306,7 @@ sample.onplay = sample.onpause = sample.onended = drawVoices;
 const showRate = () => { $('rateV').textContent = Math.round($('rate').value * 100) + '%'; sample.playbackRate = +$('rate').value; };
 $('rate').addEventListener('input', showRate);
 function openVoices() {
-  pick = store.get('voice', 'Schedar'); if (!VOICES.some(v => v[0] === pick)) pick = 'Schedar';
+  pick = store.get('voice', 'Algieba'); if (!VOICES.some(v => v[0] === pick)) pick = 'Algieba';
   $('rate').value = store.get('rate', '0.9'); showRate(); drawVoices();
   $('vdlg').showModal();
 }
