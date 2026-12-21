@@ -122,7 +122,7 @@ header,main,footer{position:relative;z-index:1}
     <small>목소리를 누르면 골라지고 바로 들려줘요. 실제 대화에선 조금 다르게 들릴 수 있어요.</small>
     <div id="vlist" role="radiogroup" aria-label="목소리"></div>
     <label for="rate">말 빠르기 <b id="rateV"></b></label>
-    <input id="rate" type="range" min="0.75" max="1.5" step="0.05" value="0.9">
+    <input id="rate" type="range" min="0.75" max="1.5" step="0.05" value="1">
     <small>왼쪽은 느리고 굵은 목소리, 오른쪽은 빠르고 높은 목소리가 돼요. 100%가 원래 속도예요.</small>
     <div class="row">
       <button class="no" value="cancel" type="submit">닫기</button>
@@ -160,6 +160,7 @@ function persona() {
   return `너는 북극에 사는 산타 할아버지야. ${who}
 말투와 태도:
 - 겸손하고 품위 있는 할아버지야. 자신을 내세우지 않고 상대의 이야기를 귀하게 여겨.
+- 목소리는 나지막하고 부드럽게, 힘을 빼고 따뜻하게 내. 들뜨거나 높은 톤으로 말하지 마.
 - 한국어로, 천천히, 낮고 따뜻하게 말해. 유행어, 호들갑은 쓰지 마. 웃음은 "허허" 정도로.
 ${style}
 - "도와줄 게 있니?", "좋은 질문이구나" 같은 비서나 AI 같은 말은 절대 하지 마. 너는 AI가 아니라 진짜 산타 할아버지야.
@@ -169,7 +170,7 @@ ${style}
 let ws = null, micCtx = null, micStream = null, node = null, outCtx = null;
 let playHead = 0, sources = [], live = false, wakeLock = null, analyser = null;
 let curMe = null, curHo = null;
-let RATE = +store.get('rate', '0.9') || 0.9;
+let RATE = +store.get('rate', '1') || 1;
 
 function setStatus(t) { $('status').textContent = t; }
 function bubble(cls) { const d = document.createElement('div'); d.className = 'b ' + cls; $('log').append(d); return d; }
@@ -188,7 +189,7 @@ function playPcm(b64) {
   const bin = atob(b64), n = bin.length >> 1, f = new Float32Array(n);
   for (let i = 0; i < n; i++) { let v = bin.charCodeAt(2*i) | (bin.charCodeAt(2*i+1) << 8); if (v & 0x8000) v -= 0x10000; f[i] = v / 32768; }
   const buf = outCtx.createBuffer(1, n, 24000); buf.copyToChannel(f, 0);
-  const src = outCtx.createBufferSource(); src.buffer = buf; src.playbackRate.value = RATE; src.connect(analyser);
+  const src = outCtx.createBufferSource(); src.buffer = buf; src.playbackRate.value = RATE; src.connect(outCtx.chain.in);
   const t = Math.max(outCtx.currentTime + 0.03, playHead); src.start(t); playHead = t + buf.duration / RATE;
   sources.push(src); src.onended = () => { sources = sources.filter(s => s !== src); };
 }
@@ -198,6 +199,26 @@ const WORKLET = `class P extends AudioWorkletProcessor{constructor(){super();thi
 process(inp){const c=inp[0][0];if(c){for(let k=0;k<c.length;k++){let v=Math.max(-1,Math.min(1,c[k]));this.b[this.i++]=v<0?v*32768:v*32767;if(this.i===this.b.length){this.port.postMessage(this.b.slice(0));this.i=0}}}return true}}
 registerProcessor('pcm',P)`;
 
+const SHIFTER = `class S extends AudioWorkletProcessor{static get parameterDescriptors(){return[{name:'ratio',defaultValue:1}]}
+constructor(){super();this.B=8192;this.b=new Float32Array(this.B);this.w=0;this.p=0;this.N=1200}
+rd(d){let q=this.w-d;while(q<0)q+=this.B;const i=Math.floor(q),f=q-i,a=this.b[i%this.B],c=this.b[(i+1)%this.B];return a+(c-a)*f}
+process(I,O,P){const x=I[0]&&I[0][0],y=O[0][0];if(!y)return true;const r=P.ratio[0],N=this.N;
+for(let k=0;k<y.length;k++){this.b[this.w]=x?x[k]:0;if(r===1){y[k]=this.b[this.w]}else{this.p+=(1-r)/N;this.p-=Math.floor(this.p);const q=(this.p+.5)%1;
+y[k]=this.rd(this.p*N)*Math.sin(Math.PI*this.p)**2+this.rd(q*N)*Math.sin(Math.PI*q)**2}this.w=(this.w+1)%this.B}return true}}
+registerProcessor('shift',S)`;
+async function buildChain(ctx) {
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([SHIFTER], { type: 'text/javascript' })));
+  const ps = new AudioWorkletNode(ctx, 'shift', { outputChannelCount: [1] });
+  const lo = ctx.createBiquadFilter(); lo.type = 'lowshelf'; lo.frequency.value = 200;
+  const hi = ctx.createBiquadFilter(); hi.type = 'highshelf'; hi.frequency.value = 3500;
+  ps.connect(lo); lo.connect(hi);
+  return { in: ps, out: hi, ps, lo, hi };
+}
+function setChain(c, id) {
+  const [, , , r, low, high] = preset(id);
+  c.ps.parameters.get('ratio').value = r; c.lo.gain.value = low; c.hi.gain.value = high;
+}
+
 async function start() {
   const key = store.get('key', '');
   if (!key) { openSettings(); return; }
@@ -205,6 +226,7 @@ async function start() {
   try {
     outCtx = new AudioContext({ sampleRate: 24000 });
     analyser = outCtx.createAnalyser(); analyser.fftSize = 256; analyser.connect(outCtx.destination);
+    outCtx.chain = await buildChain(outCtx); outCtx.chain.out.connect(analyser); setChain(outCtx.chain, pick);
     micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
     micCtx = new AudioContext({ sampleRate: 16000 });
     await micCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
@@ -214,7 +236,7 @@ async function start() {
   ws = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=' + encodeURIComponent(key));
   ws.onopen = () => ws.send(JSON.stringify({ setup: {
     model: 'models/' + model,
-    generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: store.get('voice', 'Algieba') } } } },
+    generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Enceladus' } } } },
     systemInstruction: { parts: [{ text: persona() }] },
     inputAudioTranscription: {}, outputAudioTranscription: {}
   } }));
@@ -269,8 +291,13 @@ function animate() {
 }
 
 const VOICES = [
-  ['Algieba', '부드러운 저음'], ['Alnilam', '단단한 목소리'], ['Enceladus', '숨소리 섞인 부드러운']
+  ['deep', '굵은 할아버지', '한 음 반 낮추고 울림을 더했어요', 0.89, 6, -4],
+  ['warm', '따뜻한 저음', '살짝 낮추고 포근하게', 0.94, 5, -3],
+  ['low', '아주 굵고 낮은', '가장 낮고 묵직하게', 0.84, 7, -5],
+  ['soft', '나지막하고 부드러운', '낮고 조용하게, 날카로움을 줄였어요', 0.91, 4, -8],
+  ['orig', '엔셀라두스 원래 목소리', '바꾸지 않은 목소리', 1, 0, 0]
 ];
+const preset = id => VOICES.find(v => v[0] === id) || VOICES[0];
 function openSettings() {
   $('key').value = store.get('key', ''); $('model').value = store.get('model', 'gemini-3.8-live'); if (!$('model').value) $('model').value = 'gemini-3.8-live';
   for (const k of ['kname', 'kage', 'klike']) $(k).value = store.get(k, '');
@@ -283,38 +310,42 @@ $('dlg').addEventListener('close', () => {
   setStatus('저장했어요. 할아버지 얼굴을 눌러 보세요');
 });
 
-const sample = new Audio();
-let pick = store.get('voice', 'Algieba');
-if (!VOICES.some(v => v[0] === pick)) pick = 'Algieba';
+let pick = preset(store.get('vpreset', 'deep'))[0];
+let pv = null, pvSrc = null, pvBuf = null, pvId = null;
+function stopPreview() { try { pvSrc?.stop(); } catch {} pvSrc = null; pvId = null; drawVoices(); }
+async function playPreview(id) {
+  if (!pv) { pv = new AudioContext({ sampleRate: 24000 }); pv.chain = await buildChain(pv); pv.chain.out.connect(pv.destination); }
+  await pv.resume();
+  if (!pvBuf) pvBuf = await fetch('voices/Enceladus.mp3').then(r => r.arrayBuffer()).then(b => pv.decodeAudioData(b));
+  stopPreview(); setChain(pv.chain, id);
+  const s = pv.createBufferSource(); s.buffer = pvBuf; s.playbackRate.value = +$('rate').value; s.connect(pv.chain.in);
+  s.onended = () => { if (pvSrc === s) stopPreview(); };
+  s.start(); pvSrc = s; pvId = id; drawVoices();
+}
 function drawVoices() {
-  $('vlist').innerHTML = VOICES.map(([v, d]) => {
-    const playing = !sample.paused && sample.dataset.v === v;
-    return `<button type="button" class="v" role="radio" data-v="${v}" aria-checked="${v === pick}"><span><b>${v}</b><span>${d}</span></span><i>${playing ? '■' : '▶'}</i></button>`;
-  }).join('');
+  $('vlist').innerHTML = VOICES.map(([v, n, d]) =>
+    `<button type="button" class="v" role="radio" data-v="${v}" aria-checked="${v === pick}"><span><b>${n}</b><span>${d}</span></span><i>${pvId === v ? '■' : '▶'}</i></button>`
+  ).join('');
 }
 $('vlist').addEventListener('click', e => {
   const b = e.target.closest('.v'); if (!b) return;
-  const v = b.dataset.v; pick = v;
-  if (!sample.paused && sample.dataset.v === v) sample.pause();
-  else {
-    sample.dataset.v = v; sample.src = 'voices/' + v + '.mp3'; sample.preservesPitch = false; sample.playbackRate = +$('rate').value;
-    sample.play().catch(() => {});
-  }
+  pick = b.dataset.v;
+  if (pvId === pick) stopPreview(); else playPreview(pick).catch(() => setStatus('미리 듣기를 재생할 수 없어요'));
   drawVoices();
 });
-sample.onplay = sample.onpause = sample.onended = drawVoices;
-const showRate = () => { $('rateV').textContent = Math.round($('rate').value * 100) + '%'; sample.playbackRate = +$('rate').value; };
+const showRate = () => { $('rateV').textContent = Math.round($('rate').value * 100) + '%'; if (pvSrc) pvSrc.playbackRate.value = +$('rate').value; };
 $('rate').addEventListener('input', showRate);
 function openVoices() {
-  pick = store.get('voice', 'Algieba'); if (!VOICES.some(v => v[0] === pick)) pick = 'Algieba';
-  $('rate').value = store.get('rate', '0.9'); showRate(); drawVoices();
+  pick = preset(store.get('vpreset', 'deep'))[0];
+  $('rate').value = store.get('rate', '1'); showRate(); drawVoices();
   $('vdlg').showModal();
 }
 $('vdlg').addEventListener('close', () => {
-  sample.pause();
+  stopPreview();
   if ($('vdlg').returnValue !== 'ok') return;
-  store.set('voice', pick); store.set('rate', $('rate').value); RATE = +$('rate').value;
-  setStatus(live ? '목소리는 다음 대화부터 바뀌어요' : pick + ' 목소리로 정했어요');
+  store.set('vpreset', pick); store.set('rate', $('rate').value); RATE = +$('rate').value;
+  if (outCtx?.chain) setChain(outCtx.chain, pick);
+  setStatus("'" + preset(pick)[1] + "' 목소리로 정했어요");
 });
 $('voiceBtn').addEventListener('click', openVoices);
 $('santa').addEventListener('click', () => live ? stop() : start());
