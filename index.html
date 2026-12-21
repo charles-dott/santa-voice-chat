@@ -41,6 +41,11 @@ input,select{width:100%;font:inherit;font-size:16px;min-height:44px;padding:8px 
 .row{display:flex;gap:10px;margin-top:18px}
 .row button{flex:1;min-height:46px;border-radius:14px;border:0;font:inherit;font-size:17px}
 .go{background:var(--green);color:#fff}.no{background:#eee3d8;color:#2a1410}
+#vlist{display:flex;flex-direction:column;gap:8px;margin-top:12px;max-height:46vh;overflow-y:auto}
+.v{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:8px 14px;border-radius:14px;border:2px solid #e6d8cc;background:#fff;color:#2a1410;font:inherit;font-size:16px;text-align:start}
+.v b{display:block}.v span{font-size:13px;color:#6b5048}
+.v i{font-style:normal;margin-inline-start:auto;color:var(--green);font-size:18px}
+.v[aria-checked=true]{border-color:var(--green);background:#eef6f0}
 .pv{margin-top:8px;width:100%;min-height:44px;border-radius:12px;border:2px solid var(--green);background:#fff;color:var(--green);font:inherit;font-size:16px}
 small{display:block;color:#6b5048;font-size:13px;margin-top:6px}
 a{color:inherit}
@@ -77,6 +82,7 @@ header,main,footer{position:relative;z-index:1}
 </main>
 <footer>
   <button class="t" id="setBtn">설정</button>
+  <button class="t" id="voiceBtn">목소리</button>
   <button class="t" id="clearBtn">대화 지우기</button>
 </footer>
 
@@ -86,24 +92,23 @@ header,main,footer{position:relative;z-index:1}
     <label for="key">Gemini API 키</label>
     <input id="key" type="password" autocomplete="off" placeholder="AIza로 시작하는 키">
     <small>키는 이 휴대폰 브라우저에만 저장돼요. <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">AI Studio에서 키 복사하기</a></small>
-    <label for="voice">목소리</label>
-    <select id="voice">
-      <option value="Schedar">Schedar (차분하고 고른 저음, 기본)</option>
-      <option value="Algieba">Algieba (부드러운 저음)</option>
-      <option value="Sadaltager">Sadaltager (지적이고 점잖은)</option>
-      <option value="Rasalgethi">Rasalgethi (또렷한 설명조)</option>
-      <option value="Algenib">Algenib (거친 저음)</option>
-      <option value="Charon">Charon (차분한 저음)</option>
-      <option value="Alnilam">Alnilam (단단한 목소리)</option>
-      <option value="Enceladus">Enceladus (숨소리 섞인 부드러운)</option>
-    </select>
-    <button type="button" id="preview" class="pv">▶ 목소리 미리 듣기</button>
-    <small>목소리를 바꾸면 바로 들려줘요. 실제 대화에선 조금 다르게 들릴 수 있어요.</small>
+    <label for="model">모델</label>
+    <input id="model" value="gemini-3.8-live">
+    <div class="row">
+      <button class="no" value="cancel" type="submit">닫기</button>
+      <button class="go" value="ok" type="submit">저장</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="vdlg">
+  <form method="dialog">
+    <h2>목소리</h2>
+    <small>목소리를 누르면 골라지고 바로 들려줘요. 실제 대화에선 조금 다르게 들릴 수 있어요.</small>
+    <div id="vlist" role="radiogroup" aria-label="목소리"></div>
     <label for="rate">말 빠르기 <b id="rateV"></b></label>
     <input id="rate" type="range" min="0.75" max="1" step="0.05" value="0.9">
     <small>왼쪽으로 갈수록 느려지고 목소리도 더 굵고 낮아져요.</small>
-    <label for="model">모델</label>
-    <input id="model" value="gemini-3.8-live">
     <div class="row">
       <button class="no" value="cancel" type="submit">닫기</button>
       <button class="go" value="ok" type="submit">저장</button>
@@ -231,29 +236,54 @@ function animate() {
   requestAnimationFrame(animate);
 }
 
+const VOICES = [
+  ['Schedar', '차분하고 고른 저음'], ['Algieba', '부드러운 저음'], ['Sadaltager', '지적이고 점잖은'], ['Rasalgethi', '또렷한 설명조'],
+  ['Algenib', '거친 저음'], ['Charon', '차분한 저음'], ['Alnilam', '단단한 목소리'], ['Enceladus', '숨소리 섞인 부드러운']
+];
 function openSettings() {
-  $('key').value = store.get('key', ''); $('voice').value = store.get('voice', 'Schedar'); $('model').value = store.get('model', 'gemini-3.8-live');
-  $('rate').value = store.get('rate', '0.9'); showRate();
+  $('key').value = store.get('key', ''); $('model').value = store.get('model', 'gemini-3.8-live');
   $('dlg').showModal();
 }
 $('dlg').addEventListener('close', () => {
   if ($('dlg').returnValue !== 'ok') return;
-  store.set('key', $('key').value.trim()); store.set('voice', $('voice').value); store.set('rate', $('rate').value); RATE = +$('rate').value; store.set('model', $('model').value.trim() || 'gemini-3.8-live');
+  store.set('key', $('key').value.trim()); store.set('model', $('model').value.trim() || 'gemini-3.8-live');
   setStatus('저장했어요. 할아버지 얼굴을 눌러 보세요');
 });
+
 const sample = new Audio();
-function preview() {
-  const v = $('voice').value;
-  if (!sample.paused && sample.dataset.v === v) { sample.pause(); $('preview').textContent = '▶ 목소리 미리 듣기'; return; }
-  sample.dataset.v = v; sample.src = 'voices/' + v + '.mp3'; sample.preservesPitch = false; sample.playbackRate = +$('rate').value;
-  sample.play().then(() => $('preview').textContent = '■ 멈추기').catch(() => $('preview').textContent = '재생할 수 없어요');
+let pick = store.get('voice', 'Schedar');
+if (!VOICES.some(v => v[0] === pick)) pick = 'Schedar';
+function drawVoices() {
+  $('vlist').innerHTML = VOICES.map(([v, d]) => {
+    const playing = !sample.paused && sample.dataset.v === v;
+    return `<button type="button" class="v" role="radio" data-v="${v}" aria-checked="${v === pick}"><span><b>${v}</b><span>${d}</span></span><i>${playing ? '■' : '▶'}</i></button>`;
+  }).join('');
 }
-sample.onended = () => $('preview').textContent = '▶ 목소리 미리 듣기';
-$('preview').addEventListener('click', preview);
+$('vlist').addEventListener('click', e => {
+  const b = e.target.closest('.v'); if (!b) return;
+  const v = b.dataset.v; pick = v;
+  if (!sample.paused && sample.dataset.v === v) sample.pause();
+  else {
+    sample.dataset.v = v; sample.src = 'voices/' + v + '.mp3'; sample.preservesPitch = false; sample.playbackRate = +$('rate').value;
+    sample.play().catch(() => {});
+  }
+  drawVoices();
+});
+sample.onplay = sample.onpause = sample.onended = drawVoices;
 const showRate = () => { $('rateV').textContent = Math.round($('rate').value * 100) + '%'; sample.playbackRate = +$('rate').value; };
 $('rate').addEventListener('input', showRate);
-$('voice').addEventListener('change', preview);
-$('dlg').addEventListener('close', () => { sample.pause(); $('preview').textContent = '▶ 목소리 미리 듣기'; });
+function openVoices() {
+  pick = store.get('voice', 'Schedar'); if (!VOICES.some(v => v[0] === pick)) pick = 'Schedar';
+  $('rate').value = store.get('rate', '0.9'); showRate(); drawVoices();
+  $('vdlg').showModal();
+}
+$('vdlg').addEventListener('close', () => {
+  sample.pause();
+  if ($('vdlg').returnValue !== 'ok') return;
+  store.set('voice', pick); store.set('rate', $('rate').value); RATE = +$('rate').value;
+  setStatus(live ? '목소리는 다음 대화부터 바뀌어요' : pick + ' 목소리로 정했어요');
+});
+$('voiceBtn').addEventListener('click', openVoices);
 $('santa').addEventListener('click', () => live ? stop() : start());
 $('setBtn').addEventListener('click', openSettings);
 $('clearBtn').addEventListener('click', () => { $('log').textContent = ''; curMe = curHo = null; });
