@@ -36,6 +36,7 @@ dialog{border:0;border-radius:20px;padding:22px;max-width:min(92vw,440px);backgr
 dialog::backdrop{background:rgba(40,0,0,.6)}
 dialog h2{font:400 26px Jua,sans-serif;margin:0 0 8px;color:var(--red)}
 label{display:block;font-size:14px;margin:12px 0 4px}
+input[type=range]{padding:0;accent-color:var(--green)}
 input,select{width:100%;font:inherit;font-size:16px;min-height:44px;padding:8px 12px;border-radius:12px;border:2px solid #d9c9bd;background:#fff;color:#2a1410}
 .row{display:flex;gap:10px;margin-top:18px}
 .row button{flex:1;min-height:46px;border-radius:14px;border:0;font:inherit;font-size:17px}
@@ -102,6 +103,9 @@ header,main,footer{position:relative;z-index:1}
     </select>
     <button type="button" id="preview" class="pv">▶ 목소리 미리 듣기</button>
     <small>목소리를 바꾸면 바로 들려줘요. 실제 대화에선 조금 다르게 들릴 수 있어요.</small>
+    <label for="rate">말 빠르기 <b id="rateV"></b></label>
+    <input id="rate" type="range" min="0.75" max="1" step="0.05" value="0.9">
+    <small>왼쪽으로 갈수록 느려지고 목소리도 더 굵고 낮아져요.</small>
     <label for="model">모델</label>
     <input id="model" value="gemini-3.8-live">
     <div class="row">
@@ -133,6 +137,7 @@ const PERSONA = `너는 북극에 사는 산타 할아버지야. 지금 한국�
 let ws = null, micCtx = null, micStream = null, node = null, outCtx = null;
 let playHead = 0, sources = [], live = false, wakeLock = null, analyser = null;
 let curMe = null, curHo = null;
+let RATE = +store.get('rate', '0.9') || 0.9;
 
 function setStatus(t) { $('status').textContent = t; }
 function bubble(cls) { const d = document.createElement('div'); d.className = 'b ' + cls; $('log').append(d); return d; }
@@ -151,8 +156,8 @@ function playPcm(b64) {
   const bin = atob(b64), n = bin.length >> 1, f = new Float32Array(n);
   for (let i = 0; i < n; i++) { let v = bin.charCodeAt(2*i) | (bin.charCodeAt(2*i+1) << 8); if (v & 0x8000) v -= 0x10000; f[i] = v / 32768; }
   const buf = outCtx.createBuffer(1, n, 24000); buf.copyToChannel(f, 0);
-  const src = outCtx.createBufferSource(); src.buffer = buf; src.connect(analyser);
-  const t = Math.max(outCtx.currentTime + 0.03, playHead); src.start(t); playHead = t + buf.duration;
+  const src = outCtx.createBufferSource(); src.buffer = buf; src.playbackRate.value = RATE; src.connect(analyser);
+  const t = Math.max(outCtx.currentTime + 0.03, playHead); src.start(t); playHead = t + buf.duration / RATE;
   sources.push(src); src.onended = () => { sources = sources.filter(s => s !== src); };
 }
 function stopPlayback() { sources.forEach(s => { try { s.stop(); } catch {} }); sources = []; playHead = 0; }
@@ -232,22 +237,25 @@ function animate() {
 
 function openSettings() {
   $('key').value = store.get('key', ''); $('voice').value = store.get('voice', 'Schedar'); $('model').value = store.get('model', 'gemini-3.8-live');
+  $('rate').value = store.get('rate', '0.9'); showRate();
   $('dlg').showModal();
 }
 $('dlg').addEventListener('close', () => {
   if ($('dlg').returnValue !== 'ok') return;
-  store.set('key', $('key').value.trim()); store.set('voice', $('voice').value); store.set('model', $('model').value.trim() || 'gemini-3.8-live');
+  store.set('key', $('key').value.trim()); store.set('voice', $('voice').value); store.set('rate', $('rate').value); RATE = +$('rate').value; store.set('model', $('model').value.trim() || 'gemini-3.8-live');
   setStatus('저장했어요. 할아버지 얼굴을 눌러 보세요');
 });
 const sample = new Audio();
 function preview() {
   const v = $('voice').value;
   if (!sample.paused && sample.dataset.v === v) { sample.pause(); $('preview').textContent = '▶ 목소리 미리 듣기'; return; }
-  sample.dataset.v = v; sample.src = 'voices/' + v + '.mp3';
+  sample.dataset.v = v; sample.src = 'voices/' + v + '.mp3'; sample.preservesPitch = false; sample.playbackRate = +$('rate').value;
   sample.play().then(() => $('preview').textContent = '■ 멈추기').catch(() => $('preview').textContent = '재생할 수 없어요');
 }
 sample.onended = () => $('preview').textContent = '▶ 목소리 미리 듣기';
 $('preview').addEventListener('click', preview);
+const showRate = () => { $('rateV').textContent = Math.round($('rate').value * 100) + '%'; sample.playbackRate = +$('rate').value; };
+$('rate').addEventListener('input', showRate);
 $('voice').addEventListener('change', preview);
 $('dlg').addEventListener('close', () => { sample.pause(); $('preview').textContent = '▶ 목소리 미리 듣기'; });
 $('santa').addEventListener('click', () => live ? stop() : start());
