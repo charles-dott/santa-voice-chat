@@ -209,22 +209,41 @@ function b64FromInt16(i16) {
   for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
   return btoa(s);
 }
-function playPcm(b64) {
+function pcmToFloat(b64) {
   const bin = atob(b64), n = bin.length >> 1, f = new Float32Array(n);
   for (let i = 0; i < n; i++) { let v = bin.charCodeAt(2*i) | (bin.charCodeAt(2*i+1) << 8); if (v & 0x8000) v -= 0x10000; f[i] = v / 32768; }
+  return f;
+}
+function playPcm(b64) { playFloat(pcmToFloat(b64)); }
+function playFloat(f, ratio) {
+  const n = f.length;
   const buf = outCtx.createBuffer(1, n, 24000); buf.copyToChannel(f, 0);
   const src = outCtx.createBufferSource(); src.buffer = buf; src.playbackRate.value = RATE; src.connect(outCtx.chain.in);
   const t = Math.max(outCtx.currentTime + 0.03, playHead); src.start(t); playHead = t + buf.duration / RATE;
+  if (ratio) outCtx.chain.ps.parameters.get('ratio').setValueAtTime(ratio, t);
   sources.push(src); src.onended = () => { sources = sources.filter(s => s !== src); };
 }
 // 샘플 목소리 모드: 실시간 모델의 소리 대신, 받아 적은 대답을 문장마다 샘플과 같은 TTS 모델로 읽어요.
 let SAMPLE = store.get('tts', '0') === '1';
 const TTS_MODEL = 'gemini-3.8-flash-tts';
 let ttsBuf = '', ttsQueue = Promise.resolve(), ttsAbort = new AbortController(), ttsGen = 0;
+// 문장마다 TTS 음높이가 들쭉날쭉해서, 각 문장의 평균 음높이를 재고 목소리 기준값에 맞춰요.
+function medianF0(x) {
+  const out = [], N = 1024, H = 960;
+  for (let i = 0; i + N + 400 < x.length; i += H) {
+    let e = 0; for (let k = 0; k < N; k++) e += x[i + k] * x[i + k];
+    if (e / N < 0.0004) continue;
+    let best = 0, bl = 0;
+    for (let lag = 80; lag <= 400; lag++) { let s = 0; for (let k = 0; k < N; k += 2) s += x[i + k] * x[i + k + lag]; if (s > best) { best = s; bl = lag; } }
+    if (bl && best * 2 > e * 0.5) out.push(24000 / bl);
+  }
+  out.sort((a, b) => a - b); return out.length ? out[out.length >> 1] : 0;
+}
 function ttsCancel() { ttsGen++; ttsAbort.abort(); ttsAbort = new AbortController(); ttsBuf = ''; ttsQueue = Promise.resolve(); }
 function ttsFeed(t, final) {
   ttsBuf += t; let m;
-  while ((m = ttsBuf.match(/^[\s\S]*?[.!?~…]+(?=\s|$)/))) { const s = m[0].trim(); ttsBuf = ttsBuf.slice(m[0].length); if (s) ttsSay(s); }
+  // 짧은 문장("호호호!")은 다음 문장과 묶어서 한 번에 읽어요. 호출 수가 줄어 톤이 더 고르게 나와요.
+  while ((m = ttsBuf.match(/^[\s\S]{15,}?[.!?~…]+(?=\s|$)/))) { const s = m[0].trim(); ttsBuf = ttsBuf.slice(m[0].length); if (s) ttsSay(s); }
   if (final && ttsBuf.trim()) { ttsSay(ttsBuf.trim()); ttsBuf = ''; }
 }
 function ttsSay(text) {
@@ -234,8 +253,15 @@ function ttsSay(text) {
   ttsQueue = (async () => {
     await prev;
     while (gen === ttsGen && outCtx) {
-      if (ch.chunks.length) { playPcm(ch.chunks.shift()); continue; }
-      if (ch.done) break;
+      if (ch.done) {
+        if (!ch.chunks.length) break;
+        const parts = ch.chunks.map(pcmToFloat), all = new Float32Array(parts.reduce((a, p) => a + p.length, 0));
+        let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+        const f0 = medianF0(all), target = preset(store.get('vpreset', 'v1'))[4];
+        const norm = f0 && target ? Math.min(1.2, Math.max(0.8, target / f0)) : 1;
+        playFloat(all, norm * (BASS ? 0.92 : 1));
+        break;
+      }
       await new Promise(r => ch.wake = r); ch.wake = null;
     }
   })().catch(() => {});
@@ -368,16 +394,16 @@ function animate() {
 }
 
 // 한국어 남성 프리셋 음성 후보 (GET /v1beta/voices?type=prebuilt 에서 ko-KR · male · 50세 이상 · 낮은 음으로 추림)
-// [id, 이름, 설명, Gemini 목소리 id]
+// [id, 이름, 설명, Gemini 목소리 id, 샘플 평균 음높이 Hz]
 const VOICES = [
-  ['v1', '1. 이야기꾼 59세', '느긋하고 다정한 내레이터 · 피클 산타 원본 목소리', 'ko-kr-storyteller-1'],
-  ['v2', '2. 여행 안내자 60세', '따뜻하고 친근한', 'ko-kr-concierge-7'],
-  ['v3', '3. 비서 61세', '단정하지만 편안한', 'ko-kr-concierge-3'],
-  ['v4', '4. 기자 57세', '따뜻하고 낮은', 'ko-kr-podcaster-3'],
-  ['v5', '5. 사회복지사 59세', '공감 잘하는 다정한', 'ko-kr-csagent-12'],
-  ['v6', '6. 상담가 54세', '차분하고 안심되는', 'ko-kr-tutor-1'],
-  ['v7', '7. 강사 54세', '결이 있고 울림 있는, 편안한', 'ko-kr-training-5'],
-  ['v8', '8. 컨설턴트 55세', '결이 있고 울림 있는, 부드러운', 'ko-kr-commercial-7']
+  ['v1', '1. 이야기꾼 59세', '느긋하고 다정한 내레이터 · 피클 산타 원본 목소리', 'ko-kr-storyteller-1', 127],
+  ['v2', '2. 여행 안내자 60세', '따뜻하고 친근한', 'ko-kr-concierge-7', 110],
+  ['v3', '3. 비서 61세', '단정하지만 편안한', 'ko-kr-concierge-3', 102],
+  ['v4', '4. 기자 57세', '따뜻하고 낮은', 'ko-kr-podcaster-3', 95],
+  ['v5', '5. 사회복지사 59세', '공감 잘하는 다정한', 'ko-kr-csagent-12', 111],
+  ['v6', '6. 상담가 54세', '차분하고 안심되는', 'ko-kr-tutor-1', 97],
+  ['v7', '7. 강사 54세', '결이 있고 울림 있는, 편안한', 'ko-kr-training-5', 125],
+  ['v8', '8. 컨설턴트 55세', '결이 있고 울림 있는, 부드러운', 'ko-kr-commercial-7', 111]
 ];
 const preset = id => VOICES.find(v => v[0] === id) || VOICES[0];
 if (store.get('mver', '') !== '2') { store.set('model', 'gemini-live-1'); store.set('vpreset', 'v1'); store.set('mver', '2'); }
