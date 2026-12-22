@@ -125,6 +125,8 @@ header,main,footer{position:relative;z-index:1}
     <div id="vlist" role="radiogroup" aria-label="목소리"></div>
     <label class="tg"><input id="bass" type="checkbox"> 저음 보정 (음높이 -8%, 120Hz +3dB)</label>
     <small>끄면 목소리 원래 소리 그대로예요. 켜면 속도는 그대로 두고 더 굵게 만들어요.</small>
+    <label class="tg"><input id="tts" type="checkbox"> 샘플 목소리 모드</label>
+    <small>켜면 대화에서도 미리 듣기와 같은 목소리로 말해요. 대신 대답이 1~2초 늦어져요.</small>
     <label for="rate">말 빠르기 <b id="rateV"></b></label>
     <input id="rate" type="range" min="0.75" max="1.5" step="0.05" value="1">
     <small>왼쪽은 느리고 굵은 목소리, 오른쪽은 빠르고 높은 목소리가 돼요. 100%가 원래 속도예요.</small>
@@ -215,6 +217,54 @@ function playPcm(b64) {
   const t = Math.max(outCtx.currentTime + 0.03, playHead); src.start(t); playHead = t + buf.duration / RATE;
   sources.push(src); src.onended = () => { sources = sources.filter(s => s !== src); };
 }
+// 샘플 목소리 모드: 실시간 모델의 소리 대신, 받아 적은 대답을 문장마다 샘플과 같은 TTS 모델로 읽어요.
+let SAMPLE = store.get('tts', '0') === '1';
+const TTS_MODEL = 'gemini-3.8-flash-tts';
+let ttsBuf = '', ttsQueue = Promise.resolve(), ttsAbort = new AbortController(), ttsGen = 0;
+function ttsCancel() { ttsGen++; ttsAbort.abort(); ttsAbort = new AbortController(); ttsBuf = ''; ttsQueue = Promise.resolve(); }
+function ttsFeed(t, final) {
+  ttsBuf += t; let m;
+  while ((m = ttsBuf.match(/^[\s\S]*?[.!?~…]+(?=\s|$)/))) { const s = m[0].trim(); ttsBuf = ttsBuf.slice(m[0].length); if (s) ttsSay(s); }
+  if (final && ttsBuf.trim()) { ttsSay(ttsBuf.trim()); ttsBuf = ''; }
+}
+function ttsSay(text) {
+  const gen = ttsGen, ch = { chunks: [], done: false, wake: null };
+  ttsFetch(text, ch, ttsAbort.signal);
+  const prev = ttsQueue;
+  ttsQueue = (async () => {
+    await prev;
+    while (gen === ttsGen && outCtx) {
+      if (ch.chunks.length) { playPcm(ch.chunks.shift()); continue; }
+      if (ch.done) break;
+      await new Promise(r => ch.wake = r); ch.wake = null;
+    }
+  })().catch(() => {});
+}
+async function ttsFetch(text, ch, signal) {
+  const body = JSON.stringify({ contents: [{ parts: [{ text }] }], generationConfig: { responseModalities: ['AUDIO'],
+    speechConfig: { languageCode: 'ko-KR', voiceConfig: { prebuiltVoiceConfig: { voiceName: preset(store.get('vpreset', 'v1'))[3] } } } } });
+  try {
+    for (let tries = 0; tries < 2; tries++) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${TTS_MODEL}:streamGenerateContent?alt=sse&key=${encodeURIComponent(store.get('key', ''))}`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal });
+      if (r.status === 429 && !tries) { await new Promise(s => setTimeout(s, 800)); continue; }
+      if (!r.ok) { setStatus('샘플 목소리를 만들지 못했어요 (' + r.status + ')'); break; }
+      const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+      for (;;) {
+        const { value, done } = await rd.read(); if (done) break;
+        buf += dec.decode(value, { stream: true }); let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+          if (!line.startsWith('data:')) continue;
+          for (const p of JSON.parse(line.slice(5)).candidates?.[0]?.content?.parts || [])
+            if (p.inlineData?.data) { ch.chunks.push(p.inlineData.data); ch.wake?.(); }
+        }
+      }
+      break;
+    }
+  } catch {}
+  ch.done = true; ch.wake?.();
+}
 function stopPlayback() { sources.forEach(s => { try { s.stop(); } catch {} }); sources = []; playHead = 0; }
 
 const WORKLET = `class P extends AudioWorkletProcessor{constructor(){super();this.b=new Int16Array(640);this.i=0}
@@ -267,11 +317,14 @@ async function start() {
     const msg = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text());
     if (msg.setupComplete) { beginMic(); return; }
     const sc = msg.serverContent; if (!sc) return;
-    if (sc.interrupted) { stopPlayback(); curHo = null; }
-    sc.modelTurn?.parts?.forEach(p => { if (p.inlineData?.data) playPcm(p.inlineData.data); });
-    if (sc.inputTranscription?.text) { curHo = null; addText('me', sc.inputTranscription.text); }
-    if (sc.outputTranscription?.text) { curMe = null; addText('ho', sc.outputTranscription.text); }
-    if (sc.turnComplete) { curHo = null; curMe = null; }
+    if (sc.interrupted) { stopPlayback(); ttsCancel(); curHo = null; }
+    if (!SAMPLE) sc.modelTurn?.parts?.forEach(p => { if (p.inlineData?.data) playPcm(p.inlineData.data); });
+    if (sc.inputTranscription?.text) {
+      curHo = null; addText('me', sc.inputTranscription.text);
+      if (SAMPLE && sc.inputTranscription.text.trim().length > 1) { stopPlayback(); ttsCancel(); }
+    }
+    if (sc.outputTranscription?.text) { curMe = null; addText('ho', sc.outputTranscription.text); if (SAMPLE) ttsFeed(sc.outputTranscription.text, false); }
+    if (sc.turnComplete) { curHo = null; curMe = null; if (SAMPLE) ttsFeed('', true); }
   };
   ws.onerror = () => fail('연결에 실패했어요. API 키를 확인해 주세요.');
   ws.onclose = e => { if (live) fail(e.reason ? '연결이 끊겼어요: ' + e.reason : '연결이 끊겼어요'); };
@@ -290,6 +343,7 @@ function beginMic() {
 }
 
 function stop(msg) {
+  ttsCancel();
   live = false; document.body.classList.remove('live', 'talking');
   try { ws?.close(); } catch {} ws = null;
   stopPlayback();
@@ -369,13 +423,13 @@ $('rate').addEventListener('input', showRate);
 $('bass').addEventListener('change', () => { if (pv?.chain) setChain(pv.chain, pick, $('bass').checked); });
 function openVoices() {
   pick = preset(store.get('vpreset', 'v1'))[0];
-  $('rate').value = store.get('rate', '1'); showRate(); $('bass').checked = BASS; drawVoices();
+  $('rate').value = store.get('rate', '1'); showRate(); $('bass').checked = BASS; $('tts').checked = SAMPLE; drawVoices();
   $('vdlg').showModal();
 }
 $('vdlg').addEventListener('close', () => {
   stopPreview();
   if ($('vdlg').returnValue !== 'ok') return;
-  store.set('vpreset', pick); store.set('rate', $('rate').value); BASS = $('bass').checked; store.set('bass', BASS ? '1' : '0'); RATE = +$('rate').value;
+  store.set('vpreset', pick); store.set('rate', $('rate').value); BASS = $('bass').checked; store.set('bass', BASS ? '1' : '0'); SAMPLE = $('tts').checked; store.set('tts', SAMPLE ? '1' : '0'); RATE = +$('rate').value;
   if (outCtx?.chain) setChain(outCtx.chain, pick);
   setStatus("'" + preset(pick)[1] + "' 목소리로 정했어요" + (live ? '. 다음 대화부터 완전히 바뀌어요' : ''));
 });
