@@ -258,7 +258,7 @@ async function start() {
   ws = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=' + encodeURIComponent(key));
   ws.onopen = () => ws.send(JSON.stringify({ setup: {
     model: 'models/' + model,
-    generationConfig: { responseModalities: ['AUDIO'], ...(model === 'gemini-live-1' ? { thinkingConfig: { thinkingLevel: 'MINIMAL' } } : {}), speechConfig: { languageCode: 'ko-KR', voiceConfig: { prebuiltVoiceConfig: { voiceName: preset(store.get('vpreset', 'v1'))[3] } } } },
+    generationConfig: { responseModalities: ['AUDIO'], ...(model === 'gemini-live-1' ? { thinkingConfig: { thinkingLevel: 'MINIMAL' } } : {}), speechConfig: { languageCode: 'ko-KR', voiceConfig: { prebuiltVoiceConfig: { voiceName: preset(store.get('vpreset', 'v3'))[3] } } } },
     systemInstruction: { parts: [{ text: persona() }] },
     inputAudioTranscription: {}, outputAudioTranscription: {},
     realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_LOW', silenceDurationMs: 800 } }
@@ -316,18 +316,16 @@ function animate() {
 // 한국어 남성 프리셋 음성 후보 (GET /v1beta/voices?type=prebuilt 에서 ko-KR · male · 50세 이상 · 낮은 음으로 추림)
 // [id, 이름, 설명, Gemini 목소리 id]
 const VOICES = [
-  ['v1', '1. 이야기꾼 59세', '느긋하고 다정한 내레이터 · 피클 산타 원본 목소리', 'ko-kr-storyteller-1'],
-  ['v2', '2. 여행 안내자 60세', '따뜻하고 친근한', 'ko-kr-concierge-7'],
-  ['v3', '3. 비서 61세', '단정하지만 편안한', 'ko-kr-concierge-3'],
-  ['v4', '4. 기자 57세', '따뜻하고 낮은', 'ko-kr-podcaster-3'],
-  ['v5', '5. 사회복지사 59세', '공감 잘하는 다정한', 'ko-kr-csagent-12'],
-  ['v6', '6. 상담가 54세', '차분하고 안심되는', 'ko-kr-tutor-1'],
-  ['v7', '7. 강사 54세', '결이 있고 울림 있는, 편안한', 'ko-kr-training-5'],
-  ['v8', '8. 컨설턴트 55세', '결이 있고 울림 있는, 부드러운', 'ko-kr-commercial-7']
+  ['v3', '1. 비서 61세', '단정하지만 편안한 · 지금까지 제일 마음에 든 목소리', 'ko-kr-concierge-3'],
+  ['n1', '2. 강사 57세', '차분하고 자신감 있는 · 1번과 음색이 가장 비슷', 'ko-kr-training-2'],
+  ['n2', '3. 오랜 친구 59세', '단정하지만 편안한 · 1번과 같은 말투', 'ko-kr-assistant-12'],
+  ['n3', '4. 인터뷰어 48세', '또렷하고 자신감 있는', 'ko-kr-podcaster-10'],
+  ['n4', '5. 강사 57세 (다른 목소리)', '단정하지만 편안한', 'ko-kr-training-12']
 ];
 const preset = id => VOICES.find(v => v[0] === id) || VOICES[0];
-if (store.get('mver', '') !== '2') { store.set('model', 'gemini-live-1'); store.set('vpreset', 'v1'); store.set('mver', '2'); }
-let BASS = store.get('bass', '0') === '1';
+if (store.get('mver', '') !== '2') { store.set('model', 'gemini-live-1'); store.set('vpreset', 'v3'); store.set('mver', '2'); }
+if (store.get('mver', '') !== '3') { store.set('bass', '1'); store.set('mver', '3'); }
+let BASS = store.get('bass', '1') === '1';
 function openSettings() {
   $('key').value = store.get('key', ''); $('model').value = store.get('model', 'gemini-live-1'); if (!$('model').value) $('model').value = 'gemini-live-1';
   for (const k of ['kname', 'kage', 'klike']) $(k).value = store.get(k, '');
@@ -340,7 +338,7 @@ $('dlg').addEventListener('close', () => {
   setStatus('저장했어요. 할아버지 얼굴을 눌러 보세요');
 });
 
-let pick = preset(store.get('vpreset', 'v1'))[0];
+let pick = preset(store.get('vpreset', 'v3'))[0];
 let pv = null, pvSrc = null, pvBuf = {}, pvId = null;
 function stopPreview() { try { pvSrc?.stop(); } catch {} pvSrc = null; pvId = null; drawVoices(); }
 async function playPreview(id) {
@@ -368,7 +366,7 @@ const showRate = () => { $('rateV').textContent = Math.round($('rate').value * 1
 $('rate').addEventListener('input', showRate);
 $('bass').addEventListener('change', () => { if (pv?.chain) setChain(pv.chain, pick, $('bass').checked); });
 function openVoices() {
-  pick = preset(store.get('vpreset', 'v1'))[0];
+  pick = preset(store.get('vpreset', 'v3'))[0];
   $('rate').value = store.get('rate', '1'); showRate(); $('bass').checked = BASS; drawVoices();
   $('vdlg').showModal();
 }
