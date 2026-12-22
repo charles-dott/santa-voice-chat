@@ -348,7 +348,7 @@ async function playPreview(id) {
   if (!pv) { pv = new AudioContext({ sampleRate: 24000 }); pv.chain = await buildChain(pv); pv.chain.out.connect(pv.destination); }
   await pv.resume();
   const vn = preset(id)[3];
-  if (!pvBuf[vn]) pvBuf[vn] = await fetch('voices/' + vn + '.mp3').then(r => r.arrayBuffer()).then(b => pv.decodeAudioData(b));
+  if (!pvBuf[vn]) pvBuf[vn] = await fetch('voices/' + vn + '.mp3?v=2').then(r => r.arrayBuffer()).then(b => pv.decodeAudioData(b));
   stopPreview(); setChain(pv.chain, id, $('bass').checked);
   const s = pv.createBufferSource(); s.buffer = pvBuf[vn]; s.playbackRate.value = +$('rate').value; s.connect(pv.chain.in);
   s.onended = () => { if (pvSrc === s) stopPreview(); };
